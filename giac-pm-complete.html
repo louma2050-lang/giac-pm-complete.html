@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GIAC PM - Plateforme Complète de Gestion</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto; }
+    .spin { animation: spin 1s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .login-card { backdrop-filter: blur(10px); }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const GIAC_PM_APP = () => {
+      const API_BASE = "https://giac-pm-backend-production.up.railway.app";
+      
+      // AUTH
+      const [isLoggedIn, setIsLoggedIn] = useState(localStorage.getItem('giac_user') ? true : false);
+      const [currentUser, setCurrentUser] = useState(localStorage.getItem('giac_user') || null);
+      const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+      
+      // Navigation
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState(null);
+      const [successMsg, setSuccessMsg] = useState(null);
+      
+      // Dashboard
+      const [dashboard, setDashboard] = useState(null);
+      
+      // Dossiers
+      const [dossiers, setDossiers] = useState([]);
+      const [filtresDossiers, setFiltresDossiers] = useState({
+        annee: '', ville: '', type: '', branche: '', statut: ''
+      });
+      const [showFormDossier, setShowFormDossier] = useState(false);
+      
+      // Cabinets
+      const [cabinets, setCabinets] = useState([]);
+      const [filtresCabinets, setFiltresCabinets] = useState({ search: '' });
+      const [showFormCabinet, setShowFormCabinet] = useState(false);
+      const [editCabinet, setEditCabinet] = useState(null);
+      
+      // Finances
+      const [finances, setFinances] = useState(null);
+      const [filtresFinances, setFiltresFinances] = useState({ annee: '' });
+      
+      // Options filtres
+      const [optionsFiltres, setOptionsFiltres] = useState({
+        annees: [], villes: [], types: [], branches: []
+      });
+      
+      // Form data
+      const [formDossier, setFormDossier] = useState({
+        reference: '', entreprise: '', type_dossier: 'Diagnostic',
+        cabinet: '', montant_ttc: '', taux_prise_charge: 70,
+        statut: 'recu', ville: '', branche: ''
+      });
+      
+      const [formCabinet, setFormCabinet] = useState({
+        nom: '', email: '', telephone: '', ville: '',
+        specialite: 'Diagnostic', montant_honoraires: ''
+      });
+
+      // ==================== AUTH ====================
+      const handleLogin = (e) => {
+        e.preventDefault();
+        if (loginForm.username && loginForm.password) {
+          localStorage.setItem('giac_user', loginForm.username);
+          setCurrentUser(loginForm.username);
+          setIsLoggedIn(true);
+          setLoginForm({ username: '', password: '' });
+          setSuccessMsg('✅ Connecté avec succès !');
+          setTimeout(() => setSuccessMsg(null), 3000);
+        }
+      };
+
+      const handleLogout = () => {
+        localStorage.removeItem('giac_user');
+        setIsLoggedIn(false);
+        setCurrentUser(null);
+        setActiveTab('dashboard');
+      };
+
+      // ==================== DOSSIERS ====================
+      const loadDossiers = async () => {
+        try {
+          setLoading(true);
+          const params = new URLSearchParams();
+          Object.keys(filtresDossiers).forEach(k => {
+            if (filtresDossiers[k]) params.append(k, filtresDossiers[k]);
+          });
+          const res = await fetch(`${API_BASE}/dossiers?${params}`);
+          const data = await res.json();
+          setDossiers(data.dossiers || []);
+          setError(null);
+        } catch (err) {
+          setError('Erreur chargement dossiers');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const createDossier = async (e) => {
+        e.preventDefault();
+        try {
+          setLoading(true);
+          const res = await fetch(`${API_BASE}/dossiers`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...formDossier,
+              montant_ttc: parseFloat(formDossier.montant_ttc),
+              taux_prise_charge: parseFloat(formDossier.taux_prise_charge)
+            })
+          });
+          if (res.ok) {
+            setShowFormDossier(false);
+            setFormDossier({
+              reference: '', entreprise: '', type_dossier: 'Diagnostic',
+              cabinet: '', montant_ttc: '', taux_prise_charge: 70,
+              statut: 'recu', ville: '', branche: ''
+            });
+            loadDossiers();
+            setSuccessMsg('✅ Dossier créé avec succès !');
+            setTimeout(() => setSuccessMsg(null), 3000);
+          }
+        } catch (err) {
+          setError('Erreur création dossier');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // ==================== CABINETS ====================
+      const loadCabinets = async () => {
+        try {
+          setLoading(true);
+          const res = await fetch(`${API_BASE}/cabinets`);
+          const data = await res.json();
+          setCabinets(data.cabinets || []);
+        } catch (err) {
+          setError('Erreur chargement cabinets');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const createCabinet = async (e) => {
+        e.preventDefault();
+        try {
+          setLoading(true);
+          const res = await fetch(`${API_BASE}/cabinets`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...formCabinet,
+              montant_honoraires: parseFloat(formCabinet.montant_honoraires)
+            })
+          });
+          if (res.ok) {
+            setShowFormCabinet(false);
+            setFormCabinet({
+              nom: '', email: '', telephone: '', ville: '',
+              specialite: 'Diagnostic', montant_honoraires: ''
+            });
+            loadCabinets();
+            setSuccessMsg('✅ Cabinet créé avec succès !');
+            setTimeout(() => setSuccessMsg(null), 3000);
+          }
+        } catch (err) {
+          setError('Erreur création cabinet');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const deleteCabinet = async (cabinetId) => {
+        if (confirm('Supprimer ce cabinet ?')) {
+          try {
+            await fetch(`${API_BASE}/cabinets/${cabinetId}`, { method: 'DELETE' });
+            loadCabinets();
+            setSuccessMsg('✅ Cabinet supprimé');
+            setTimeout(() => setSuccessMsg(null), 3000);
+          } catch (err) {
+            setError('Erreur suppression cabinet');
+          }
+        }
+      };
+
+      // ==================== FINANCES ====================
+      const loadFinances = async () => {
+        try {
+          setLoading(true);
+          const params = new URLSearchParams();
+          if (filtresFinances.annee) params.append('annee', filtresFinances.annee);
+          const res = await fetch(`${API_BASE}/finances?${params}`);
+          const data = await res.json();
+          setFinances(data);
+        } catch (err) {
+          setError('Erreur chargement finances');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // ==================== DASHBOARD ====================
+      const loadDashboard = async () => {
+        try {
+          setLoading(true);
+          const res = await fetch(`${API_BASE}/dashboard/summary`);
+          const data = await res.json();
+          setDashboard(data);
+        } catch (err) {
+          setError('Erreur dashboard');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const loadOptions = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/filtres/options`);
+          const data = await res.json();
+          setOptionsFiltres(data);
+        } catch (err) {
+          console.error('Erreur options:', err);
+        }
+      };
+
+      // Init
+      useEffect(() => {
+        if (isLoggedIn) {
+          loadOptions();
+          loadDashboard();
+          loadDossiers();
+          loadCabinets();
+          loadFinances();
+        }
+      }, [isLoggedIn]);
+
+      // Reload on tab change
+      useEffect(() => {
+        if (activeTab === 'dossiers') loadDossiers();
+        else if (activeTab === 'cabinets') loadCabinets();
+        else if (activeTab === 'finances') loadFinances();
+        else if (activeTab === 'dashboard') loadDashboard();
+      }, [filtresDossiers, filtresCabinets, filtresFinances, activeTab]);
+
+      // ==================== EXPORTS ====================
+      const exportDossierExcel = () => {
+        const ws = XLSX.utils.json_to_sheet(dossiers);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Dossiers');
+        XLSX.writeFile(wb, `dossiers_${new Date().toISOString().split('T')[0]}.xlsx`);
+        setSuccessMsg('✅ Export Excel réussi');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      };
+
+      const exportDossierPDF = () => {
+        const element = document.getElementById('dossiers-table');
+        const opt = {
+          margin: 10,
+          filename: `dossiers_${new Date().toISOString().split('T')[0]}.pdf`,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2 },
+          jsPDF: { orientation: 'landscape', unit: 'mm', format: 'a4' }
+        };
+        html2pdf().set(opt).from(element).save();
+        setSuccessMsg('✅ Export PDF réussi');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      };
+
+      const exportCabinetExcel = () => {
+        const ws = XLSX.utils.json_to_sheet(cabinets);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Cabinets');
+        XLSX.writeFile(wb, `cabinets_${new Date().toISOString().split('T')[0]}.xlsx`);
+        setSuccessMsg('✅ Export Excel réussi');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      };
+
+      const exportFinancesPDF = () => {
+        const element = document.getElementById('finances-section');
+        const opt = {
+          margin: 10,
+          filename: `finances_${new Date().toISOString().split('T')[0]}.pdf`,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2 },
+          jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' }
+        };
+        html2pdf().set(opt).from(element).save();
+        setSuccessMsg('✅ Export PDF réussi');
+        setTimeout(() => setSuccessMsg(null), 3000);
+      };
+
+      // ==================== RENDER LOGIN ====================
+      if (!isLoggedIn) {
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center p-4">
+            <div className="w-full max-w-md">
+              <div className="bg-white/95 login-card backdrop-blur-md rounded-2xl shadow-2xl p-8 border border-white/20">
+                <div className="text-center mb-8">
+                  <div className="text-5xl mb-4">🐟</div>
+                  <h1 className="text-3xl font-bold text-gray-800">GIAC PM</h1>
+                  <p className="text-gray-600 text-sm mt-2">Plateforme de gestion intégrée</p>
+                </div>
+
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Identifiant</label>
+                    <input
+                      type="text"
+                      value={loginForm.username}
+                      onChange={(e) => setLoginForm({...loginForm, username: e.target.value})}
+                      className="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50 outline-none transition"
+                      placeholder="Votre identifiant"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Mot de passe</label>
+                    <input
+                      type="password"
+                      value={loginForm.password}
+                      onChange={(e) => setLoginForm({...loginForm, password: e.target.value})}
+                      className="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50 outline-none transition"
+                      placeholder="Votre mot de passe"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-3 rounded-lg hover:shadow-lg transition transform hover:scale-105"
+                  >
+                    🔓 Se connecter
+                  </button>
+                </form>
+
+                <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                  <p className="text-xs text-gray-600"><strong>Demo :</strong></p>
+                  <p className="text-xs text-gray-600">ID: demo | MDP: demo123</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // ==================== RENDER APP ====================
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+          {/* Header */}
+          <header className="bg-gradient-to-r from-blue-600 to-indigo-700 text-white shadow-lg sticky top-0 z-40">
+            <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+              <div className="flex items-center gap-3">
+                <div className="text-2xl">🐟</div>
+                <div>
+                  <h1 className="text-2xl font-bold">GIAC PM</h1>
+                  <p className="text-blue-100 text-xs">Gestion intégrée de la formation maritime</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="text-right text-sm">
+                  <p className="text-blue-100">👤 {currentUser}</p>
+                  <p className="text-xs text-blue-200">Connecté</p>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg font-medium transition"
+                >
+                  🚪 Déconnexion
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Messages */}
+          {error && (
+            <div className="bg-red-50 border-l-4 border-red-600 p-4 mx-6 mt-4 rounded text-red-800">
+              ⚠️ {error}
+            </div>
+          )}
+          {successMsg && (
+            <div className="bg-green-50 border-l-4 border-green-600 p-4 mx-6 mt-4 rounded text-green-800">
+              {successMsg}
+            </div>
+          )}
+
+          {/* Navigation */}
+          <div className="bg-white border-b shadow-sm sticky top-16 z-30">
+            <div className="max-w-7xl mx-auto px-6">
+              <div className="flex overflow-x-auto gap-0">
+                {[
+                  { id: 'dashboard', label: '📊 Dashboard' },
+                  { id: 'dossiers', label: '📋 Dossiers' },
+                  { id: 'cabinets', label: '🏢 Cabinets' },
+                  { id: 'finances', label: '💰 Finances' },
+                  { id: 'export', label: '📥 Exports' },
+                  { id: 'settings', label: '⚙️ Paramètres' }
+                ].map(tab => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`py-4 px-6 border-b-2 font-medium whitespace-nowrap transition ${
+                      activeTab === tab.id
+                        ? 'border-indigo-600 text-indigo-600'
+                        : 'border-transparent text-gray-600 hover:text-gray-800'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Contenu */}
+          <main className="max-w-7xl mx-auto px-6 py-8">
+            
+            {/* DASHBOARD */}
+            {activeTab === 'dashboard' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-800 mb-6">Tableau de Bord</h2>
+                {loading ? (
+                  <div className="text-center py-12"><div className="text-3xl spin">⏳</div></div>
+                ) : dashboard ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {[
+                      { label: 'Total Dossiers', value: dashboard.total_dossiers, color: 'indigo', icon: '📊' },
+                      { label: 'Montant Engagé', value: (dashboard.montant_engage || 0).toLocaleString() + ' DH', color: 'green', icon: '💵' },
+                      { label: 'Montant Payé', value: (dashboard.montant_paye || 0).toLocaleString() + ' DH', color: 'emerald', icon: '✅' },
+                      { label: 'Entreprises', value: dashboard.total_entreprises || 0, color: 'orange', icon: '🏭' },
+                      { label: 'Cabinets', value: dashboard.total_cabinets || 0, color: 'purple', icon: '🏢' },
+                      { label: 'Incomplets', value: dashboard.dossiers_incomplets || 0, color: 'yellow', icon: '⚠️' },
+                      { label: 'En Attente', value: dashboard.dossiers_attente || 0, color: 'blue', icon: '⏳' },
+                      { label: 'À Payer', value: dashboard.dossiers_a_payer || 0, color: 'red', icon: '💳' }
+                    ].map((card, i) => (
+                      <div key={i} className={`bg-white rounded-lg shadow p-6 hover:shadow-lg transition border-l-4 border-${card.color}-600`}>
+                        <div className="text-2xl mb-2">{card.icon}</div>
+                        <div className="text-gray-600 text-sm mb-1">{card.label}</div>
+                        <div className={`text-3xl font-bold text-${card.color}-600`}>{card.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* DOSSIERS */}
+            {activeTab === 'dossiers' && (
+              <div>
+                <div className="flex justify-between items-center mb-6">
+                  <h2 className="text-2xl font-bold text-gray-800">Gestion des Dossiers</h2>
+                  <button
+                    onClick={() => setShowFormDossier(!showFormDossier)}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-medium flex items-center gap-2"
+                  >
+                    ➕ Nouveau
+                  </button>
+                </div>
+
+                {showFormDossier && (
+                  <div className="bg-white rounded-lg shadow p-6 mb-6 border-2 border-indigo-200">
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">Créer un dossier</h3>
+                    <form onSubmit={createDossier} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <input type="text" placeholder="Référence" value={formDossier.reference} onChange={(e) => setFormDossier({...formDossier, reference: e.target.value})} className="px-4 py-2 border rounded-lg" required />
+                      <input type="text" placeholder="Entreprise" value={formDossier.entreprise} onChange={(e) => setFormDossier({...formDossier, entreprise: e.target.value})} className="px-4 py-2 border rounded-lg" required />
+                      <select value={formDossier.type_dossier} onChange={(e) => setFormDossier({...formDossier, type_dossier: e.target.value})} className="px-4 py-2 border rounded-lg">
+                        <option>Diagnostic</option>
+                        <option>Ingénierie</option>
+                        <option>Formation</option>
+                      </select>
+                      <input type="text" placeholder="Cabinet" value={formDossier.cabinet} onChange={(e) => setFormDossier({...formDossier, cabinet: e.target.value})} className="px-4 py-2 border rounded-lg" />
+                      <input type="number" placeholder="Montant TTC (DH)" value={formDossier.montant_ttc} onChange={(e) => setFormDossier({...formDossier, montant_ttc: e.target.value})} className="px-4 py-2 border rounded-lg" required />
+                      <input type="number" placeholder="Taux (%)" value={formDossier.taux_prise_charge} onChange={(e) => setFormDossier({...formDossier, taux_prise_charge: e.target.value})} className="px-4 py-2 border rounded-lg" />
+                      <input type="text" placeholder="Ville" value={formDossier.ville} onChange={(e) => setFormDossier({...formDossier, ville: e.target.value})} className="px-4 py-2 border rounded-lg" />
+                      <input type="text" placeholder="Branche" value={formDossier.branche} onChange={(e) => setFormDossier({...formDossier, branche: e.target.value})} className="px-4 py-2 border rounded-lg" />
+                      <select value={formDossier.statut} onChange={(e) => setFormDossier({...formDossier, statut: e.target.value})} className="px-4 py-2 border rounded-lg">
+                        <option value="recu">Reçu</option>
+                        <option value="incomplet">Incomplet</option>
+                        <option value="en_verification">En vérification</option>
+                      </select>
+                      <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">✅ Créer</button>
+                      <button type="button" onClick={() => setShowFormDossier(false)} className="bg-gray-300 text-gray-800 px-4 py-2 rounded-lg">Annuler</button>
+                    </form>
+                  </div>
+                )}
+
+                {loading ? (
+                  <div className="text-center py-12"><div className="text-3xl spin">⏳</div></div>
+                ) : (
+                  <div className="bg-white rounded-lg shadow overflow-hidden">
+                    <div id="dossiers-table" className="overflow-x-auto">
+                      <table className="w-full">
+                        <thead className="bg-gray-100 border-b">
+                          <tr>
+                            <th className="px-6 py-3 text-left text-sm font-semibold">Ref</th>
+                            <th className="px-6 py-3 text-left text-sm font-semibold">Entreprise</th>
+                            <th className="px-6 py-3 text-left text-sm font-semibold">Type</th>
+                            <th className="px-6 py-3 text-left text-sm font-semibold">Cabinet</th>
+                            <th className="px-6 py-3 text-left text-sm font-semibold">Montant</th>
+                            <th className="px-6 py-3 text-left text-sm font-semibold">Statut</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dossiers.map((d, i) => (
+                            <tr key={i} className="border-b hover:bg-gray-50">
+                              <td className="px-6 py-4 text-sm font-mono">{d.reference}</td>
+                              <td className="px-6 py-4 text-sm">{d.entreprise}</td>
+                              <td className="px-6 py-4 text-sm">{d.type_dossier}</td>
+                              <td className="px-6 py-4 text-sm">{d.cabinet}</td>
+                              <td className="px-6 py-4 text-sm font-bold text-indigo-600">{d.montant_ttc?.toLocaleString()} DH</td>
+                              <td className="px-6 py-4 text-sm"><span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-semibold">{d.statut}</span></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* CABINETS */}
+            {activeTab === 'cabinets' && (
+              <div>
+                <div className="flex justify-between items-center mb-6">
+                  <h2 className="text-2xl font-bold text-gray-800">Gestion des Cabinets</h2>
+                  <button
+                    onClick={() => setShowFormCabinet(!showFormCabinet)}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-medium flex items-center gap-2"
+                  >
+                    ➕ Nouveau Cabinet
+                  </button>
+                </div>
+
+                {showFormCabinet && (
+                  <div className="bg-white rounded-lg shadow p-6 mb-6 border-2 border-indigo-200">
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">Créer un cabinet</h3>
+                    <form onSubmit={createCabinet} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <input type="text" placeholder="Nom du cabinet" value={formCabinet.nom} onChange={(e) => setFormCabinet({...formCabinet, nom: e.target.value})} className="px-4 py-2 border rounded-lg" required />
+                      <input type="email" placeholder="Email" value={formCabinet.email} onChange={(e) => setFormCabinet({...formCabinet, email: e.target.value})} className="px-4 py-2 border rounded-lg" required />
+                      <input type="tel" placeholder="Téléphone" value={formCabinet.telephone} onChange={(e) => setFormCabinet({...formCabinet, telephone: e.target.value})} className="px-4 py-2 border rounded-lg" />
+                      <input type="text" placeholder="Ville" value={formCabinet.ville} onChange={(e) => setFormCabinet({...formCabinet, ville: e.target.value})} className="px-4 py-2 border rounded-lg" />
+                      <select value={formCabinet.specialite} onChange={(e) => setFormCabinet({...formCabinet, specialite: e.target.value})} className="px-4 py-2 border rounded-lg">
+                        <option>Diagnostic</option>
+                        <option>Ingénierie</option>
+                        <option>Formation</option>
+                      </select>
+                      <input type="number" placeholder="Montant honoraires (DH)" value={formCabinet.montant_honoraires} onChange={(e) => setFormCabinet({...formCabinet, montant_honoraires: e.target.value})} className="px-4 py-2 border rounded-lg" required />
+                      <button type="submit" className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 col-span-full">✅ Créer Cabinet</button>
+                    </form>
+                  </div>
+                )}
+
+                {loading ? (
+                  <div className="text-center py-12"><div className="text-3xl spin">⏳</div></div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {cabinets.map((c, i) => (
+                      <div key={i} className="bg-white rounded-lg shadow p-6 hover:shadow-lg transition border-t-4 border-indigo-600">
+                        <div className="flex justify-between items-start mb-3">
+                          <div>
+                            <h3 className="text-lg font-bold text-gray-800">{c.nom || 'Cabinet'}</h3>
+                            <p className="text-sm text-gray-600">{c.specialite}</p>
+                          </div>
+                          <button onClick={() => deleteCabinet(c.id)} className="text-red-600 hover:text-red-800 font-bold">🗑️</button>
+                        </div>
+                        <div className="space-y-2 text-sm text-gray-600">
+                          <p>📧 {c.email}</p>
+                          <p>📞 {c.telephone}</p>
+                          <p>📍 {c.ville}</p>
+                          <p className="font-bold text-indigo-600 mt-3">💰 {c.montant_honoraires?.toLocaleString()} DH</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* FINANCES */}
+            {activeTab === 'finances' && (
+              <div id="finances-section">
+                <h2 className="text-2xl font-bold text-gray-800 mb-6">Gestion Financière</h2>
+                
+                {loading ? (
+                  <div className="text-center py-12"><div className="text-3xl spin">⏳</div></div>
+                ) : finances ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {[
+                      { label: 'Budget Total', value: (finances.budget_total || 0).toLocaleString(), icon: '💼', color: 'blue' },
+                      { label: 'Engagé', value: (finances.total_engage || 0).toLocaleString(), icon: '📝', color: 'orange' },
+                      { label: 'Accordé', value: (finances.total_accorde || 0).toLocaleString(), icon: '✅', color: 'green' },
+                      { label: 'Payé', value: (finances.total_paye || 0).toLocaleString(), icon: '💳', color: 'emerald' },
+                      { label: 'Reste', value: (finances.reste || 0).toLocaleString(), icon: '📊', color: 'purple' },
+                      { label: 'Taux Utilisation', value: (finances.taux_utilisation || 0).toFixed(1) + '%', icon: '📈', color: 'indigo' }
+                    ].map((item, i) => (
+                      <div key={i} className={`bg-white rounded-lg shadow p-6 hover:shadow-lg transition border-l-4 border-${item.color}-600`}>
+                        <div className="text-3xl mb-2">{item.icon}</div>
+                        <div className="text-gray-600 text-sm mb-2">{item.label}</div>
+                        <div className={`text-2xl font-bold text-${item.color}-600`}>{item.value} DH</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="mt-8 bg-white rounded-lg shadow p-6">
+                  <h3 className="text-lg font-bold text-gray-800 mb-4">Détails des Transactions</h3>
+                  {finances?.transactions && finances.transactions.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead className="bg-gray-100">
+                          <tr>
+                            <th className="px-4 py-2 text-left">Date</th>
+                            <th className="px-4 py-2 text-left">Type</th>
+                            <th className="px-4 py-2 text-left">Montant</th>
+                            <th className="px-4 py-2 text-left">Statut</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {finances.transactions.map((t, i) => (
+                            <tr key={i} className="border-b hover:bg-gray-50">
+                              <td className="px-4 py-2">{t.date}</td>
+                              <td className="px-4 py-2">{t.type}</td>
+                              <td className="px-4 py-2 font-bold text-indigo-600">{t.montant?.toLocaleString()} DH</td>
+                              <td className="px-4 py-2"><span className="bg-green-100 text-green-800 px-2 py-1 rounded text-xs">{t.statut}</span></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-gray-600">Aucune transaction disponible</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* EXPORTS */}
+            {activeTab === 'export' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-800 mb-6">Exports & Rapports</h2>
+                
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Dossiers */}
+                  <div className="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
+                    <div className="text-3xl mb-3">📋</div>
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">Dossiers</h3>
+                    <p className="text-gray-600 text-sm mb-4">Exporter la liste complète des dossiers</p>
+                    <div className="flex gap-3">
+                      <button onClick={exportDossierExcel} className="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 font-medium">
+                        📊 Excel
+                      </button>
+                      <button onClick={exportDossierPDF} className="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 font-medium">
+                        📄 PDF
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Cabinets */}
+                  <div className="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
+                    <div className="text-3xl mb-3">🏢</div>
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">Cabinets</h3>
+                    <p className="text-gray-600 text-sm mb-4">Exporter la liste des cabinets</p>
+                    <div className="flex gap-3">
+                      <button onClick={exportCabinetExcel} className="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 font-medium">
+                        📊 Excel
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Finances */}
+                  <div className="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
+                    <div className="text-3xl mb-3">💰</div>
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">Finances</h3>
+                    <p className="text-gray-600 text-sm mb-4">Exporter le rapport financier</p>
+                    <button onClick={exportFinancesPDF} className="w-full bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 font-medium">
+                      📄 PDF Détaillé
+                    </button>
+                  </div>
+
+                  {/* Dashboard */}
+                  <div className="bg-white rounded-lg shadow p-6 hover:shadow-lg transition">
+                    <div className="text-3xl mb-3">📊</div>
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">Dashboard</h3>
+                    <p className="text-gray-600 text-sm mb-4">Rapport synthétique</p>
+                    <button className="w-full bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 font-medium disabled opacity-50">
+                      ⏳ Bientôt
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-8 bg-blue-50 rounded-lg p-6 border border-blue-200">
+                  <h4 className="font-bold text-blue-900 mb-2">ℹ️ Information</h4>
+                  <ul className="text-sm text-blue-800 space-y-1">
+                    <li>✅ Excel : Compatible avec Microsoft Excel et Google Sheets</li>
+                    <li>✅ PDF : Généré automatiquement avec mise en page</li>
+                    <li>✅ Toutes les données sont exportées en temps réel</li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* SETTINGS */}
+            {activeTab === 'settings' && (
+              <div>
+                <h2 className="text-2xl font-bold text-gray-800 mb-6">Paramètres</h2>
+                
+                <div className="space-y-6">
+                  <div className="bg-white rounded-lg shadow p-6">
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">👤 Profil Utilisateur</h3>
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Nom d'utilisateur</label>
+                        <input type="text" value={currentUser} disabled className="w-full px-4 py-2 bg-gray-100 rounded-lg text-gray-600" />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                        <input type="email" placeholder="email@example.com" className="w-full px-4 py-2 border rounded-lg" />
+                      </div>
+                      <button className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 font-medium">
+                        💾 Enregistrer
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-lg shadow p-6">
+                    <h3 className="text-lg font-bold text-gray-800 mb-4">🔒 Sécurité</h3>
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Ancien mot de passe</label>
+                        <input type="password" className="w-full px-4 py-2 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Nouveau mot de passe</label>
+                        <input type="password" className="w-full px-4 py-2 border rounded-lg" />
+                      </div>
+                      <button className="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 font-medium">
+                        🔐 Changer mot de passe
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-yellow-50 rounded-lg p-6 border border-yellow-200">
+                    <h3 className="text-lg font-bold text-yellow-900 mb-4">⚠️ Zone de Danger</h3>
+                    <p className="text-sm text-yellow-800 mb-4">Action irréversible</p>
+                    <button onClick={handleLogout} className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 font-medium">
+                      🚪 Déconnexion
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          </main>
+
+          {/* Footer */}
+          <footer className="bg-gray-800 text-gray-400 text-center py-6 mt-12">
+            <p className="text-sm">GIAC PM v2.0 © 2025 | Tous les droits réservés</p>
+            <p className="text-xs text-gray-500 mt-1">Connecté à Railway API Production ✅</p>
+          </footer>
+        </div>
+      );
+    };
+
+    ReactDOM.render(<GIAC_PM_APP />, document.getElementById('root'));
+  </script>
+</body>
+</html>
